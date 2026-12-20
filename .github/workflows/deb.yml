@@ -1,0 +1,133 @@
+name: Avro Debian packages
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  avro:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: rust:1-slim-trixie
+    timeout-minutes: 60
+    steps:
+      - name: Install build dependencies
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          apt-get update
+          apt-get install -y --no-install-recommends git zstd build-essential pkg-config cmake libgtk-4-dev libadwaita-1-dev
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: target/release
+          key: avro-trixie-${{ matrix.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            avro-trixie-${{ matrix.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}-
+      - name: Test and build Avro
+        run: |
+          cargo test --locked --release
+          cargo build --locked --release
+          strip target/release/avro
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avro-${{ matrix.arch }}
+          path: target/release/avro
+          if-no-files-found: error
+          retention-days: 3
+
+  tdlib:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/tdlib.yml
+
+  package:
+    needs: [avro, tdlib]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie-slim
+    timeout-minutes: 20
+    steps:
+      - name: Install packaging tools
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates dpkg-dev libgtk-4-1 libadwaita-1-0 libssl3t64 libstdc++6 desktop-file-utils python3
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: avro-${{ matrix.arch }}
+          path: target/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: tdlib-${{ matrix.arch }}
+          path: tdlib
+      - name: Package and check installation
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "v$(dpkg-parsechangelog -S Version)"
+          fi
+          debian/package.sh
+          dpkg-deb --info dist/*.deb
+          apt-get install -y --no-install-recommends ./dist/*.deb
+          desktop-file-validate /usr/share/applications/dev.turbinebmw.Avro.desktop
+          avro probe >probe.log 2>&1 || test "$?" = 1
+          grep -F 'no API credentials' probe.log
+          python3 - <<'PY'
+          import ctypes, json
+          td = ctypes.CDLL('/usr/lib/avro/libtdjson.so')
+          td.td_execute.restype = ctypes.c_char_p
+          for name in ('td_create_client_id', 'td_send', 'td_receive'):
+              getattr(td, name)
+          result = td.td_execute(b'{"@type":"getOption","name":"version"}')
+          print('TDLib', json.loads(result)['value'])
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          merge-multiple: true
+          path: dist
+      - name: Publish both packages and checksums
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sha256sum "avro_${version}_amd64.deb" "avro_${version}_arm64.deb" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.deb SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Avro $version · Debian 13" \
+            --notes 'Unofficial Debian 13 builds for amd64 (x86-64) and arm64 (AArch64). TDLib is included. Install the matching package with `sudo apt install ./avro_*.deb` in a directory containing just that package. Supply your own Telegram API ID and hash on first launch. This preview lacks sponsored messages in channels. See the README for other limitations.'

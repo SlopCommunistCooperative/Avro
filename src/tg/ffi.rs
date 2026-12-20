@@ -25,7 +25,7 @@ pub struct Td {
 fn candidates() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::env::var_os("AVRO_TDJSON").map(PathBuf::from).into_iter().collect();
     if let Some(b) = directories::BaseDirs::new() { v.push(b.home_dir().join(".local/lib/libtdjson.so")); }
-    v.extend(["/usr/local/lib/libtdjson.so", "/usr/lib/libtdjson.so"].map(PathBuf::from));
+    v.extend(["/usr/lib/avro/libtdjson.so", "/usr/local/lib/libtdjson.so", "/usr/lib/libtdjson.so"].map(PathBuf::from));
     v
 }
 

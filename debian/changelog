@@ -1,0 +1,5 @@
+avro (0.1.0-1) trixie; urgency=medium
+
+  * Initial Debian 13 build with a private TDLib library.
+
+ -- SlopCommunistCooperative <SlopCommunistCooperative@users.noreply.github.com>  Sun, 20 Dec 2026 17:47:00 +0000

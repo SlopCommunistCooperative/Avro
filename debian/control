@@ -1,0 +1,13 @@
+Source: avro
+Section: net
+Priority: optional
+Maintainer: SlopCommunistCooperative <SlopCommunistCooperative@users.noreply.github.com>
+Homepage: https://github.com/SlopCommunistCooperative/Avro
+
+Package: avro
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, libgtk-4-1 (>= 4.18), libadwaita-1-0 (>= 1.7), ca-certificates
+Recommends: libgtk-4-media-gstreamer, gstreamer1.0-plugins-good, gstreamer1.0-libav, wl-clipboard
+Description: Unofficial GTK 4 Telegram desktop client
+ Avro includes a private copy of the TDLib JSON interface.
+ Provide your own Telegram API ID and hash at first launch.
