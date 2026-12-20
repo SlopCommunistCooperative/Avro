@@ -12,6 +12,34 @@ JSON bridge. The app shell (layout, notifications, theming, CLI) follows
 
 Avro is an unofficial client. It uses the Telegram API but is not made or endorsed by Telegram.
 
+## Debian 13 packages
+
+This fork publishes [preview builds](https://github.com/SlopCommunistCooperative/Avro/releases)
+for Debian 13 (trixie). Run `dpkg --print-architecture` and download the matching
+`amd64` (x86-64) or `arm64` (AArch64) package and `SHA256SUMS` into an empty directory.
+In that directory, run:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS &&
+  sudo apt install ./avro_*_"$(dpkg --print-architecture)".deb
+```
+
+Open Avro from the desktop menu. The package includes TDLib in `/usr/lib/avro`.
+An explicit `AVRO_TDJSON` or a copy in `~/.local/lib` takes precedence.
+You need [your own Telegram API credentials](#getting-a-telegram-api-id).
+See [Status](#status) for limitations, including missing sponsored messages.
+
+### Building and publishing this fork
+
+- Pushes to `main` run the Rust tests and release build on both native architectures.
+- Run **Avro Debian packages** manually on `main` to build and check both debs
+  without publishing. Download the `deb-amd64` and `deb-arm64` workflow artifacts.
+- For a release, update `debian/changelog`, commit it and push the matching tag
+  (for example, `v0.1.0-1`). Both packages must pass the installation checks before
+  Actions creates a GitHub pre-release with the debs and `SHA256SUMS`.
+- To update TDLib, set `TD_REV` in `.github/workflows/tdlib.yml` to a full upstream
+  commit SHA. The workflow caches the resulting library separately for each architecture.
+
 ## Layout
 
 - `src/tg/`         — the Telegram side
