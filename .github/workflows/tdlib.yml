@@ -1,0 +1,53 @@
+name: Build TDLib
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tdlib:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie-slim
+    timeout-minutes: 120
+    env:
+      TD_REV: ba53e6aefe05047ca11c476bfad519c5d580e7d5
+    steps:
+      - name: Prepare Debian 13
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git zstd
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: tdlib
+          key: tdlib-trixie-v1-${{ matrix.arch }}-${{ env.TD_REV }}
+      - name: Build the TDLib JSON interface
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          apt-get install -y --no-install-recommends build-essential clang cmake ninja-build gperf libssl-dev zlib1g-dev
+          git init td
+          git -C td fetch --depth 1 https://github.com/tdlib/td.git "$TD_REV"
+          git -C td checkout --detach "$TD_REV"
+          CC=clang CXX=clang++ cmake -S td -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
+          cmake --build build --target tdjson --parallel 4
+          install -D -s build/libtdjson.so tdlib/libtdjson.so
+          install -m644 td/LICENSE_1_0.txt tdlib/
+          echo "$TD_REV" > tdlib/revision
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tdlib-${{ matrix.arch }}
+          path: tdlib/
+          if-no-files-found: error
+          retention-days: 3
